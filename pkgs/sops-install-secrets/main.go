@@ -345,35 +345,30 @@ func recurseSecretKey(keys map[string]interface{}, wantedKey string) (string, er
 	return strVal, nil
 }
 
+// decryptFile is a variable so that tests can count decryptions.
+var decryptFile = decrypt.File
+
 func decryptSecret(s *secret, sourceFiles map[string]plainData) error {
-	sourceFile := sourceFiles[s.SopsFile]
-	if sourceFile.data == nil || sourceFile.binary == nil {
-		plain, err := decrypt.File(s.SopsFile, string(s.Format))
+	// Decrypt every sops file once, whatever mix of keyed and whole-file
+	// secrets refers to it. validateSopsFile guarantees one format per file.
+	sourceFile, decrypted := sourceFiles[s.SopsFile]
+	if !decrypted {
+		plain, err := decryptFile(s.SopsFile, string(s.Format))
 		if err != nil {
 			return fmt.Errorf("failed to decrypt '%s': %w", s.SopsFile, err)
 		}
-
+		sourceFile.binary = plain
+	}
+	if sourceFile.data == nil && s.Key != "" {
 		switch s.Format {
-		case Binary, Dotenv, Ini:
-			sourceFile.binary = plain
 		case Yaml:
-			if s.Key == "" {
-				sourceFile.binary = plain
-			} else {
-				if err := yaml.Unmarshal(plain, &sourceFile.data); err != nil {
-					return fmt.Errorf("cannot parse yaml of '%s': %w", s.SopsFile, err)
-				}
+			if err := yaml.Unmarshal(sourceFile.binary, &sourceFile.data); err != nil {
+				return fmt.Errorf("cannot parse yaml of '%s': %w", s.SopsFile, err)
 			}
 		case JSON:
-			if s.Key == "" {
-				sourceFile.binary = plain
-			} else {
-				if err := json.Unmarshal(plain, &sourceFile.data); err != nil {
-					return fmt.Errorf("cannot parse json of '%s': %w", s.SopsFile, err)
-				}
+			if err := json.Unmarshal(sourceFile.binary, &sourceFile.data); err != nil {
+				return fmt.Errorf("cannot parse json of '%s': %w", s.SopsFile, err)
 			}
-		default:
-			return fmt.Errorf("secret of type %s in %s is not supported", s.Format, s.SopsFile)
 		}
 	}
 	switch s.Format {
@@ -389,6 +384,8 @@ func decryptSecret(s *secret, sourceFiles map[string]plainData) error {
 			}
 			s.value = []byte(strVal)
 		}
+	default:
+		return fmt.Errorf("secret of type %s in %s is not supported", s.Format, s.SopsFile)
 	}
 	sourceFiles[s.SopsFile] = sourceFile
 	return nil
