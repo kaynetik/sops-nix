@@ -441,7 +441,8 @@ in
           let
             domain-target = "gui/$(id -u ${config.home.username})";
           in
-          ''
+          # The plist is written by setupLaunchAgents; bootstrap fails without it.
+          lib.hm.dag.entryAfter [ "setupLaunchAgents" ] ''
             /bin/launchctl bootout ${domain-target}/org.nix-community.home.sops-nix && true
             /bin/launchctl bootstrap ${domain-target} ${config.home.homeDirectory}/Library/LaunchAgents/org.nix-community.home.sops-nix.plist
           '';
